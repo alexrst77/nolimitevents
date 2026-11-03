@@ -349,6 +349,38 @@ table.pd-t .strike{text-decoration:line-through;color:#9AA8C2}
 .pd-foot{position:absolute;bottom:22px;left:48px;right:48px;border-top:1px solid #DCE6F2;padding-top:8px;font-size:7.4pt;color:#8794AE;text-align:center;line-height:1.5}
 .pd-cgl{font-size:7.3pt;color:#5C6B8A;line-height:1.5;white-space:pre-wrap;column-count:2;column-gap:20px}
 .pd-paid{display:inline-block;border:3px solid #5FA318;color:#5FA318;font-family:var(--font-d);font-weight:800;font-size:16pt;padding:2px 14px;border-radius:8px;transform:rotate(-6deg)}
+
+/* ---------- PLAQUETTE (papier) ---------- */
+.pl-cover{height:600px;position:relative;color:#fff;padding:40px 48px;display:flex;flex-direction:column;justify-content:space-between}
+.pl-top{display:flex;align-items:flex-start;justify-content:space-between}
+.pl-logo{width:150px;height:150px;filter:drop-shadow(0 6px 16px rgba(0,0,0,.35))}
+.pl-tag{font-family:var(--font-d);font-weight:800;font-size:10.5pt;letter-spacing:.12em;text-transform:uppercase;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);padding:7px 14px;border-radius:30px}
+.pl-hero h1{font-family:var(--font-d);font-size:31pt;line-height:1.02;font-weight:800;max-width:640px;margin:0 0 12px;text-shadow:0 2px 12px rgba(0,0,0,.3)}
+.pl-hero p{font-size:12.5pt;line-height:1.45;max-width:600px;opacity:.94}
+.pl-body{padding:26px 48px 0}
+.pl-figs{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:-62px;position:relative}
+.pl-figs div{background:#fff;border-radius:14px;padding:14px 12px;text-align:center;box-shadow:0 8px 24px rgba(19,42,92,.16);border-top:4px solid #E62E74}
+.pl-figs div:nth-child(2){border-top-color:#1F8FE0}.pl-figs div:nth-child(3){border-top-color:#5FA318}.pl-figs div:nth-child(4){border-top-color:#132A5C}
+.pl-figs b{display:block;font-family:var(--font-d);font-size:20pt;color:#132A5C;line-height:1.1}
+.pl-figs span{font-size:8.6pt;color:#5C6B8A;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.pl-why{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin-top:28px}
+.pl-why h4{font-family:var(--font-d);font-size:12pt;color:#132A5C;margin:0 0 3px;padding-left:12px;border-left:4px solid #E62E74}
+.pl-why p{font-size:9.6pt;color:#3d4d6e;line-height:1.5;padding-left:16px}
+.pl-for{display:flex;gap:14px;margin-top:24px}
+.pl-for>div{flex:1;background:#F1F6FC;border-radius:14px;padding:14px 18px}
+.pl-for span{display:block;font-size:8.6pt;color:#5C6B8A;text-transform:uppercase;letter-spacing:.08em;font-weight:700}
+.pl-for b{display:block;font-family:var(--font-d);font-size:15pt;color:#132A5C;margin-top:2px}
+.pl-for .pl-from{background:#132A5C;color:#fff}.pl-for .pl-from span{color:#B9D9FF}.pl-for .pl-from b{color:#B9F26B;font-size:20pt}
+.pl-for em{font-style:normal;font-size:9pt;opacity:.8}
+.pl-grid td{font-size:10.2pt;padding:7px 10px}
+.pl .pd-t{margin-bottom:8px}.pl .pd-t td{padding:5px 8px;font-size:9pt}.pl .pd-t th{padding:6px 8px}.pl .pd-h3{margin:12px 0 6px}
+.pl-two{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}
+.pl-save{background:#E8F5D6;color:#4D8A12;font-weight:800;border-radius:20px;padding:2px 9px;font-size:9pt}
+.pl-note{font-size:8.6pt;color:#5C6B8A;margin:-6px 0 6px;line-height:1.5}
+.pl-cols{display:flex;gap:16px;margin-top:10px}
+.pl-cols .pd-blk p{font-size:9pt;line-height:1.6}
+.pl-contact{background:#132A5C!important;color:#fff}.pl-contact h4{color:#B9F26B!important}.pl-contact b{color:#fff!important}
+.pl-cta{margin-top:8px;font-weight:800;color:#B9F26B}
 </style>
 </head>
 <body>
@@ -391,6 +423,6 @@ table.pd-t .strike{text-decoration:line-through;color:#9AA8C2}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="pdfHost" aria-hidden="true"></div>
 <script type="module" src="fb.js?v=20261026"></script>
-<script src="app.js?v=20261026b" defer></script>
+<script src="app.js?v=20261103" defer></script>
 </body>
 </html>

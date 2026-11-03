@@ -217,7 +217,7 @@ function scheduleRender() {
   clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
     const typing = document.activeElement && $("#view").contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-    if (typing && (UI.view === "dossier" || UI.view === "settings")) { renderNav(); return; }
+    if (typing && (UI.view === "dossier" || UI.view === "settings" || UI.view === "plaquette")) { renderNav(); return; }
     render(true);
   }, 120);
 }
@@ -227,7 +227,7 @@ function scheduleRender() {
    ===================================================================== */
 function computeTotals(q) {
   const days = Math.max(1, q.event.days || 1);
-  const locBrut = (pf(q.slide.base) + pf(q.slide.extra) * Math.max(0, days - 1)) * Math.max(1, q.slide.qty || 1);
+  const locBrut = (q.slide.mode === "grille" ? gridPrice(days, q.slide.gridSnap) : (pf(q.slide.base) + pf(q.slide.extra) * Math.max(0, days - 1))) * Math.max(1, q.slide.qty || 1);
   const locRem = r2(locBrut * pf(q.slide.disc) / 100);
   const loc = locBrut - locRem;
   let trans = 0, kmFact = 0, kmFee = 0;
@@ -290,7 +290,7 @@ function blankDossier() {
     id: uid("d"), num: nextDevisNum(), status: "Brouillon", createdAt: todayISO(), createdBy: ME ? ME.name : "",
     client: {name: "", contact: "", tel: "", email: "", addr: "", cp: "", city: "", siren: ""},
     event: {name: "", addr: "", cp: "", city: "", start: "", end: "", days: 1, daysManual: false, setup: "", teardown: "", setupManual: false, teardownManual: false, onsiteName: "", onsiteTel: "", arrival: "", notes: "", state: ""},
-    slide: {base: S.base, extra: S.extra, disc: 0, qty: 1},
+    slide: {mode: "grille", base: S.base, extra: S.extra, disc: 0, qty: 1},
     trans: {mode: "full", forfait: S.forfait, kmrate: S.kmrate, km: "", trips: 2, override: ""},
     labor: {mode: "included", tech: 4, rate: S.labor, hinst: 3, hun: 2},
     opts: (S.options || DEFAULT_OPTIONS).map(o => ({on: false, name: o.name, qty: 1, pu: o.price, rem: 0, custom: false})),
@@ -443,19 +443,19 @@ function conflictsFor(d) {
    NAVIGATION
    ===================================================================== */
 const NAV = [["home", "Accueil", IC.home], ["dossiers", "Dossiers", IC.file], ["planning", "Planning", IC.cal], ["treso", "Trésorerie", IC.euro], ["more", "Plus", IC.more]];
-const NAV_TOP = [["home", "Accueil"], ["dossiers", "Dossiers"], ["planning", "Planning"], ["treso", "Trésorerie"], ["team", "Équipe"], ["parc", "Parc matériel"], ["settings", "Paramètres"]];
+const NAV_TOP = [["home", "Accueil"], ["dossiers", "Dossiers"], ["planning", "Planning"], ["treso", "Trésorerie"], ["team", "Équipe"], ["parc", "Parc matériel"], ["plaquette", "Plaquette"], ["settings", "Paramètres"]];
 function renderNav() {
   const v = UI.view === "dossier" ? "dossiers" : UI.view;
   const alerts = computeAlerts().filter(a => a.lvl !== "info").length;
   $("#botTabs").innerHTML = NAV.map(([k, l, ic]) => {
-    const on = k === v || (k === "more" && ["team", "parc", "settings", "more"].includes(v));
+    const on = k === v || (k === "more" && ["team", "parc", "settings", "plaquette", "more"].includes(v));
     return `<button data-nav="${k}" class="${on ? "on" : ""}" aria-label="${l}">${ic}<span>${l}</span>${k === "home" && alerts ? `<span class="dot">${alerts}</span>` : ""}</button>`;
   }).join("");
   $("#topTabs").innerHTML = NAV_TOP.map(([k, l]) => `<button data-nav="${k}" class="${k === v ? "on" : ""}">${l}${k === "home" && alerts ? `<span class="dot">${alerts}</span>` : ""}</button>`).join("");
 }
 function go(view, opts = {}) {
   if (UI.view === "dossier" && view !== "dossier") flushSave();
-  UI.view = view;
+  UI.view = view; if (view !== "plaquette") PLQ = null;
   if (view === "dossier") {
     UI.dossierId = opts.id; UI.tab = opts.tab || "devis";
     const d = ST.dossiers[opts.id]; CUR = d ? clone(d) : CUR; dirty = false;
@@ -471,7 +471,7 @@ function render(fromSnap) {
   renderNav();
   const V = $("#view");
   const loading = !ST.loaded.dossiers;
-  const fn = {home: vHome, dossiers: vDossiers, dossier: vDossier, planning: vPlanning, treso: vTreso, team: vTeam, parc: vParc, settings: vSettings, more: vMore}[UI.view] || vHome;
+  const fn = {home: vHome, dossiers: vDossiers, dossier: vDossier, planning: vPlanning, treso: vTreso, team: vTeam, parc: vParc, settings: vSettings, plaquette: vPlaquette, more: vMore}[UI.view] || vHome;
   if (UI.view === "dossier" && !CUR) { UI.view = "dossiers"; return render(); }
   V.innerHTML = loading ? `<div class="empty"><b>Chargement des données…</b>Synchronisation avec la base partagée.</div>` : fn();
   if (!loading && UI.view === "dossier") afterDossierRender();
@@ -617,6 +617,7 @@ async function setStatus(s) {
   if (s === "Envoyé" && !d.sentAt) d.sentAt = todayISO();
   if (s === "Accepté") {
     d.acceptedAt = d.acceptedAt || todayISO();
+    if (d.slide.mode === "grille" && !d.slide.gridSnap) d.slide.gridSnap = clone(getGrid());
     autoDates(d); ensureLogistics(d);
   }
   logTo(d, "Statut : " + prev + " → " + s);
@@ -691,7 +692,9 @@ function tDevis() {
   <div class="fs"><h3>Toboggan</h3>
     <p style="font-weight:800;color:var(--navy)">${SLIDE_NAME}</p>
     <p class="hint" style="margin-bottom:10px">3 parties · 5 souffleries 1 500 W · 220 V / 16 A · ≈ 8 kW · arrivée d'eau à prévoir</p>
-    <div class="grid g4">${F("Prix 1er jour HT", "slide.base", {n: 1})}${F("Jour supp. HT", "slide.extra", {n: 1})}${F("Remise (%)", "slide.disc", {n: 1})}${F("Quantité", "slide.qty", {n: 1})}</div>
+    <div class="seg" style="margin-bottom:10px">${[["grille", "Grille dégressive"], ["manuel", "Prix manuel"]].map(([k, l]) => `<button type="button" data-smode="${k}" class="${(d.slide.mode === "grille" ? "grille" : "manuel") === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    ${d.slide.mode === "grille" ? `<p class="hint" style="margin-bottom:8px">Prix selon la grille (Plus → Plaquette) : <b id="gridLine"></b></p><div class="grid g2">${F("Remise (%)", "slide.disc", {n: 1})}${F("Quantité", "slide.qty", {n: 1})}</div>`
+      : `<div class="grid g4">${F("Prix 1er jour HT", "slide.base", {n: 1})}${F("Jour supp. HT", "slide.extra", {n: 1})}${F("Remise (%)", "slide.disc", {n: 1})}${F("Quantité", "slide.qty", {n: 1})}</div>`}
     <p class="hint" id="slideRemLine" style="margin-top:8px"></p>
   </div>
   <div class="fs"><h3>Livraison / installation</h3>
@@ -736,6 +739,7 @@ function updateTotals() {
   const s = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   s("transCalc", d.trans.mode === "pickup" ? "Retrait client" : fmt(pf(d.trans.forfait) + t.kmFee) + (t.kmFact ? " · " + t.kmFact + " km" : ""));
   s("laborLine", d.labor.mode === "separate" ? "Main-d'œuvre facturée : " + fmt(t.labor) : "Incluse dans le prix du toboggan (" + pf(d.labor.tech) + " techniciens, " + (pf(d.labor.hinst) + pf(d.labor.hun)) + " h au total).");
+  s("gridLine", durLabel(t.days) + " = " + fmt(gridPrice(t.days, d.slide.gridSnap)) + (d.slide.gridSnap ? " (grille figée à l'acceptation)" : ""));
   s("slideRemLine", t.locRem > 0 ? "Remise affichée sur le devis : " + pf(d.slide.disc).toLocaleString("fr-FR") + " % soit − " + fmt(t.locRem) + " (prix brut " + fmt(t.locBrut) + " → " + fmt(t.loc) + ")" : "");
   s("optCount", d.opts.filter(o => o.on).length + " active(s)");
   d.opts.forEach((o, i) => s("optT" + i, o.on ? (pf(o.rem) >= 100 ? "Offert" : fmt(pf(o.qty) * pf(o.pu) * (1 - pf(o.rem) / 100))) : "—"));
@@ -755,6 +759,9 @@ function totLinesHTML(t) {
 }
 document.addEventListener("click", async e => {
   if (!CUR) return;
+  const sm = e.target.closest("[data-smode]"); if (sm && UI.tab === "devis") {
+    CUR.slide.mode = sm.dataset.smode; scheduleSave(); rerenderTab(); return;
+  }
   const lb = e.target.closest("[data-labor]"); if (lb) { CUR.labor.mode = lb.dataset.labor; $$("[data-labor]").forEach(b => b.classList.toggle("on", b === lb)); updateTotals(); scheduleSave(); }
   const dl = e.target.closest("[data-delopt]"); if (dl) { CUR.opts.splice(+dl.dataset.delopt, 1); scheduleSave(); rerenderTab(); }
   if (e.target.closest("#btnAddOpt")) { const n = $("#optNew").value.trim(); if (!n) { toast("Donne un nom à la prestation"); return; } CUR.opts.push({on: true, name: n, qty: 1, pu: 0, rem: 0, custom: true}); scheduleSave(); rerenderTab(); }
@@ -1379,7 +1386,7 @@ function matDialog(m) {
 function vMore() {
   return `<div class="pg-h"><h1>Plus</h1></div>
   <div class="grid" style="gap:10px">
-    ${[["team", "Équipe", "Intervenants, tarifs, missions à venir"], ["parc", "Parc matériel", "Inventaire, état, contrôles"], ["settings", "Paramètres", "Tarifs, options, coordonnées, TVA, mentions"]].map(([k, l, s]) => `<button class="drow" data-nav="${k}" style="text-align:left"><span class="c" style="font-size:16px">${l}</span><span class="muted" style="font-size:13px">${s}</span></button>`).join("")}
+    ${[["plaquette", "Plaquette commerciale", "PDF de présentation et tarifs pour les communes"], ["team", "Équipe", "Intervenants, tarifs, missions à venir"], ["parc", "Parc matériel", "Inventaire, état, contrôles"], ["settings", "Paramètres", "Tarifs, options, coordonnées, TVA, mentions"]].map(([k, l, s]) => `<button class="drow" data-nav="${k}" style="text-align:left"><span class="c" style="font-size:16px">${l}</span><span class="muted" style="font-size:13px">${s}</span></button>`).join("")}
     <button class="btn btn-o btn-blk" id="btnLogout2" style="margin-top:8px">Se déconnecter (${esc(ME.name)})</button>
   </div>`;
 }
@@ -1558,6 +1565,7 @@ function openPdfPreview(kind, fid) {
   let html = "", name = "";
   if (kind === "devis") { html = buildDevisPDF(CUR); name = CUR.num + " - " + (CUR.client.name || CUR.client.contact || "client") + ".pdf"; }
   if (kind === "mission") { if (!CUR.checklist.length) ensureLogistics(CUR); html = buildMissionPDF(CUR); name = "Fiche mission " + CUR.num + ".pdf"; }
+  if (kind === "plaquette") { html = buildPlaquettePDF(); const P = getPlaq(); name = "Plaquette No Limit Events" + (P.target ? " - " + P.target : "") + ".pdf"; }
   if (kind === "facture") { const f = ST.factures[fid]; if (!f) return; html = buildFacturePDF(f); name = f.num + " - " + (f.snap.client.name || f.snap.client.contact || "client") + ".pdf"; }
   name = name.replace(/[\\/:*?"<>|]/g, "-");
   PDF_CUR = {html, name};
@@ -1588,6 +1596,203 @@ async function offerFile(name, blob) {
   } catch (e) { if (e && e.name === "AbortError") return; }
   try { const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast("Fichier téléchargé : " + name); }
   catch (e) { toast("Téléchargement impossible ici."); }
+}
+
+/* =====================================================================
+   GRILLE TARIFAIRE DÉGRESSIVE + PLAQUETTE COMMERCIALE
+   ===================================================================== */
+const DEFAULT_GRID = [
+  {d: 1, p: 2640, show: true}, {d: 2, p: 3840, show: true}, {d: 3, p: 4800, show: true},
+  {d: 4, p: 5600, show: false}, {d: 5, p: 6300, show: true}, {d: 7, p: 8500, show: true},
+  {d: 14, p: 13500, show: true}, {d: 30, p: 20000, show: true}
+];
+const DEFAULT_PLAQ = {
+  title: "Le plus grand toboggan aquatique gonflable de France",
+  subtitle: "L'attraction XXL qui fait venir toute la ville : fêtes communales, animations d'été, centres de loisirs, festivals.",
+  target: "", validity: "", contactName: "", contactTel: "", contactMail: "", photoId: "",
+  note: "Prix hors frais de déplacement au-delà du forfait. Devis gratuit et personnalisé sous 48 h.",
+  show: {why: true, figures: true, grid: true, prest: true, opts: true, tech: true, contact: true},
+  prest: [
+    {src: "forfait", label: "Livraison, installation et désinstallation", unit: "forfait", show: true},
+    {src: "kmrate", label: "Déplacement (aller-retour depuis Maincy, 77)", unit: "€ / km", show: true},
+    {src: "opt:Personnel de surveillance (jour)", label: "Agent de surveillance du bassin", unit: "par jour et par agent", show: true},
+    {src: "labor", label: "Main-d'œuvre supplémentaire", unit: "par heure et par personne", show: true},
+    {src: "opt:Installation la veille", label: "Installation la veille", unit: "forfait", show: true},
+    {src: "opt:Désinstallation le lendemain", label: "Désinstallation le lendemain", unit: "forfait", show: true}
+  ],
+  optShow: {"Groupe électrogène": true, "Barriérage": true, "Rallonges électriques": true, "Tuyaux d'arrivée d'eau": true}
+};
+const getGrid = () => (ST.settings.grid && ST.settings.grid.length ? ST.settings.grid : DEFAULT_GRID).slice().sort((a, b) => a.d - b.d);
+const getPlaq = () => Object.assign(clone(DEFAULT_PLAQ), ST.settings.plaquette || {}, {show: Object.assign({}, DEFAULT_PLAQ.show, (ST.settings.plaquette || {}).show || {})});
+function gridPrice(days, grid) {
+  const G = (grid && grid.length ? grid.slice().sort((a, b) => a.d - b.d) : getGrid()).filter(g => pf(g.d) > 0 && pf(g.p) > 0); days = Math.max(1, Math.round(days || 1));
+  if (!G.length) return 0;
+  const ex = G.find(g => g.d === days); if (ex) return pf(ex.p);
+  if (days < G[0].d) return pf(G[0].p);
+  const last = G[G.length - 1];
+  if (days > last.d) return Math.round(pf(last.p) * days / last.d / 10) * 10;
+  for (let i = 0; i < G.length - 1; i++) { const a = G[i], b = G[i + 1]; if (days > a.d && days < b.d) return Math.round((pf(a.p) + (pf(b.p) - pf(a.p)) * (days - a.d) / (b.d - a.d)) / 10) * 10; }
+  return pf(last.p);
+}
+function durLabel(d) { d = pf(d); return d === 7 ? "1 semaine" : d === 14 ? "2 semaines" : d === 21 ? "3 semaines" : d === 30 || d === 31 ? "1 mois" : d === 2 ? "2 jours (week-end)" : d + " jour" + (d > 1 ? "s" : ""); }
+function prestPrice(src) {
+  const S = ST.settings;
+  if (src === "forfait") return pf(S.forfait); if (src === "kmrate") return pf(S.kmrate); if (src === "labor") return pf(S.labor);
+  if (src && src.startsWith("opt:")) { const o = (S.options || []).find(o => o.name === src.slice(4)); return o ? pf(o.price) : 0; }
+  return 0;
+}
+function setPrestPrice(S, src, v) {
+  if (src === "forfait") S.forfait = v; else if (src === "kmrate") S.kmrate = v; else if (src === "labor") S.labor = v;
+  else if (src && src.startsWith("opt:")) { const o = (S.options || []).find(o => o.name === src.slice(4)); if (o) o.price = v; }
+}
+const fmtP = n => (isFinite(n) ? n : 0).toLocaleString("fr-FR", {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2}) + " €";
+
+/* ---------- Écran Plaquette ---------- */
+let PLQ = null, plqTimer = null;
+function plqSave() { clearTimeout(plqTimer); plqTimer = setTimeout(async () => { const S = clone(ST.settings); S.plaquette = PLQ.plaq; S.grid = PLQ.grid; PLQ.prices.forEach(([src, v]) => setPrestPrice(S, src, v)); PLQ.prices = []; await saveSettings(S); }, 700); }
+function vPlaquette() {
+  if (!PLQ) PLQ = {plaq: getPlaq(), grid: clone(getGrid()), prices: []};
+  const P = PLQ.plaq, G = PLQ.grid, S = ST.settings, day1 = pf((G.find(g => g.d === 1) || G[0] || {p: 0}).p);
+  const sw = (key, on, lab) => `<label class="row" style="gap:10px;padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><span class="sw"><input type="checkbox" data-pq-show="${key}" ${on ? "checked" : ""}><i></i></span><span style="font-weight:700">${lab}</span></label>`;
+  return `
+  <div class="pg-h"><div><h1>Plaquette commerciale</h1><p class="sub">Choisis le contenu, ajuste les prix, puis génère le PDF à envoyer aux communes</p></div>
+    <div class="act"><button class="btn btn-p" id="btnPlqPdf">${IC.eye}Aperçu et PDF</button></div></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px;align-items:start">
+  <section>
+    <div class="fs"><h3>Destinataire</h3><div class="grid g2">
+      <div class="span2"><label class="l" for="pqTarget">Préparée pour</label><input id="pqTarget" data-pq="target" value="${esc(P.target)}" placeholder="Mairie de Melun, service des fêtes…"></div>
+      <div><label class="l" for="pqValid">Tarifs valables jusqu'au</label><input id="pqValid" type="date" data-pq="validity" value="${esc(P.validity)}"></div>
+      <div><label class="l" for="pqCName">Votre interlocuteur</label><input id="pqCName" data-pq="contactName" value="${esc(P.contactName)}" placeholder="Prénom Nom"></div>
+      <div><label class="l" for="pqCTel">Téléphone</label><input id="pqCTel" type="tel" data-pq="contactTel" value="${esc(P.contactTel)}" placeholder="${esc(S.cotel || "06…")}"></div>
+      <div><label class="l" for="pqCMail">Email</label><input id="pqCMail" type="email" data-pq="contactMail" value="${esc(P.contactMail)}" placeholder="${esc(S.comail || "")}"></div>
+    </div><p class="hint" style="margin-top:6px">Laisse téléphone et email vides pour utiliser ceux de No Limit Events. Pense à mettre le contact de la personne qui démarche.</p></div>
+    <div class="fs"><h3>Accroche</h3><div class="grid">
+      <div><label class="l" for="pqTitle">Titre</label><input id="pqTitle" data-pq="title" value="${esc(P.title)}"></div>
+      <div><label class="l" for="pqSub">Sous-titre</label><textarea id="pqSub" rows="2" data-pq="subtitle">${esc(P.subtitle)}</textarea></div>
+      <div><label class="l" for="pqNote">Note sous les tarifs</label><textarea id="pqNote" rows="2" data-pq="note">${esc(P.note)}</textarea></div>
+    </div></div>
+    <div class="fs"><h3>Contenu de la plaquette</h3>
+      ${sw("figures", P.show.figures, "Chiffres clés (46 m, 12 m, dès 6 ans, norme)")}${sw("why", P.show.why, "Pourquoi l'accueillir dans votre commune")}
+      ${sw("grid", P.show.grid, "Tarifs de location (grille dégressive)")}${sw("prest", P.show.prest, "Prestations : livraison, installation, surveillance, main-d'œuvre")}
+      ${sw("opts", P.show.opts, "Options")}${sw("tech", P.show.tech, "Conditions techniques")}${sw("contact", P.show.contact, "Bloc contact")}
+    </div>
+    <div class="fs"><h3>Photo de couverture <span class="r">facultatif</span></h3>
+      ${P.photoId ? `<p style="margin-bottom:8px"><span class="pill p-lime">Photo ajoutée</span></p><div class="row"><label class="btn btn-o btn-sm" for="pqPhoto" style="cursor:pointer">Changer</label><button class="btn btn-d btn-sm" id="pqPhotoDel">Retirer</button></div>`
+        : `<p class="hint" style="margin-bottom:8px">Une belle photo du toboggan monté rend la plaquette bien plus vendeuse. Sans photo, la couverture utilise le logo sur fond bleu.</p><label class="btn btn-o btn-sm" for="pqPhoto" style="cursor:pointer">${IC.plus}Ajouter une photo</label>`}
+      <input type="file" id="pqPhoto" accept="image/*" hidden></div>
+  </section>
+  <section>
+    <div class="fs"><h3>Tarifs de location <span class="r">prix HT · aussi utilisés pour les nouveaux devis</span></h3>
+      <div class="tbl-w"><table class="tb"><tr><th>Afficher</th><th>Durée (jours)</th><th>Prix</th><th class="r">Soit / jour</th><th class="r">Remise</th><th></th></tr>
+      ${G.map((g, i) => `<tr><td><span class="sw"><input type="checkbox" data-pg-show="${i}" ${g.show !== false ? "checked" : ""} aria-label="Afficher"><i></i></span></td>
+        <td><input data-pg="${i}.d" inputmode="numeric" value="${esc(g.d)}" style="width:70px;padding:7px"><div class="hint">${esc(durLabel(g.d))}</div></td>
+        <td><input data-pg="${i}.p" inputmode="decimal" value="${esc(g.p)}" style="width:100px;padding:7px"></td>
+        <td class="r">${fmt0(pf(g.p) / Math.max(1, pf(g.d)))}</td><td class="r">${day1 && g.d > 1 ? "−" + Math.round((1 - pf(g.p) / (day1 * pf(g.d))) * 100) + " %" : "—"}</td>
+        <td class="r"><button class="btn btn-o btn-sm" data-pg-del="${i}" aria-label="Supprimer">✕</button></td></tr>`).join("")}</table></div>
+      <div class="row" style="margin-top:10px"><button class="btn btn-o btn-sm" id="pgAdd">${IC.plus}Ajouter une durée</button><button class="btn btn-o btn-sm" id="pgReset">Revenir à la grille conseillée</button></div>
+      <p class="hint" style="margin-top:8px">Entre deux durées, le prix est calculé au prorata (ex. 10 jours entre la semaine et les 2 semaines). Grille conseillée : 2 640 € la journée, 3 840 € les 2 jours (ton devis signé), 8 500 € la semaine, 20 000 € le mois.</p>
+    </div>
+    <div class="fs"><h3>Prestations et main-d'œuvre</h3>
+      ${P.prest.map((r, i) => `<div class="grid" style="grid-template-columns:auto minmax(0,1fr) 92px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)">
+        <span class="sw"><input type="checkbox" data-pp-show="${i}" ${r.show ? "checked" : ""} aria-label="Afficher"><i></i></span>
+        <div style="min-width:0"><input data-pp="${i}.label" value="${esc(r.label)}" style="padding:7px;font-weight:700"><input data-pp="${i}.unit" value="${esc(r.unit)}" style="padding:5px 7px;margin-top:4px;font-size:13px"></div>
+        <input data-pp-price="${i}" inputmode="decimal" value="${esc(prestPrice(r.src))}" style="padding:7px;text-align:right" aria-label="Prix"></div>`).join("")}
+      <p class="hint" style="margin-top:8px">Les prix modifiés ici mettent aussi à jour les paramètres et les nouveaux devis.</p></div>
+    <div class="fs"><h3>Options</h3>
+      ${(S.options || []).filter(o => !P.prest.some(r => r.src === "opt:" + o.name)).map(o => `<div class="grid" style="grid-template-columns:auto minmax(0,1fr) 92px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)">
+        <span class="sw"><input type="checkbox" data-po-show="${esc(o.name)}" ${P.optShow[o.name] !== false ? "checked" : ""} aria-label="Afficher"><i></i></span><span style="font-weight:700">${esc(o.name)}</span>
+        <input data-po-price="${esc(o.name)}" inputmode="decimal" value="${esc(o.price)}" style="padding:7px;text-align:right" aria-label="Prix"></div>`).join("")}</div>
+    <button class="btn btn-p btn-blk" id="btnPlqPdf2">${IC.eye}Aperçu et PDF de la plaquette</button>
+  </section></div>`;
+}
+document.addEventListener("input", e => {
+  if (UI.view !== "plaquette" || !PLQ) return;
+  const t = e.target, P = PLQ.plaq;
+  if (t.dataset.pq) { P[t.dataset.pq] = t.value; plqSave(); }
+  if (t.dataset.pg) { const [i, k] = t.dataset.pg.split("."); PLQ.grid[+i][k] = pf(t.value); plqSave(); }
+  if (t.dataset.pp) { const [i, k] = t.dataset.pp.split("."); P.prest[+i][k] = t.value; plqSave(); }
+  if (t.dataset.ppPrice) { PLQ.prices.push([P.prest[+t.dataset.ppPrice].src, pf(t.value)]); plqSave(); }
+  if (t.dataset.poPrice) { PLQ.prices.push(["opt:" + t.dataset.poPrice, pf(t.value)]); plqSave(); }
+});
+document.addEventListener("change", async e => {
+  if (UI.view !== "plaquette" || !PLQ) return;
+  const t = e.target, P = PLQ.plaq;
+  if (t.dataset.pqShow) { P.show[t.dataset.pqShow] = t.checked; plqSave(); }
+  if (t.dataset.pgShow) { PLQ.grid[+t.dataset.pgShow].show = t.checked; plqSave(); }
+  if (t.dataset.ppShow) { P.prest[+t.dataset.ppShow].show = t.checked; plqSave(); }
+  if (t.dataset.poShow) { P.optShow[t.dataset.poShow] = t.checked; plqSave(); }
+  if (t.dataset.pg) { PLQ.grid.sort((a, b) => a.d - b.d); render(); }
+  if (t.id === "pqPhoto" && t.files[0]) {
+    try {
+      toast("Envoi de la photo…");
+      const blob = await shrinkImage(t.files[0]); const id = "plaquette-photo-" + Date.now().toString(36);
+      await STORE.set("fichiers", id, {id, dossierId: "", name: "couverture.jpg", type: "image/jpeg", size: blob.size, data: b64FromBuf(await blob.arrayBuffer()), by: ME.name, at: new Date().toISOString()});
+      const old = P.photoId; P.photoId = id; PLQ_PHOTO = null; plqSave(); if (old) remove("fichiers", old);
+      toast("Photo ajoutée"); render();
+    } catch (x) { toast("Envoi impossible, réessaie."); }
+  }
+});
+document.addEventListener("click", async e => {
+  if (UI.view !== "plaquette" || !PLQ) return;
+  if (e.target.closest("#pgAdd")) { const last = PLQ.grid[PLQ.grid.length - 1] || {d: 1, p: 0}; PLQ.grid.push({d: last.d + 1, p: gridPrice(last.d + 1), show: true}); plqSave(); render(); }
+  const dl = e.target.closest("[data-pg-del]"); if (dl) { PLQ.grid.splice(+dl.dataset.pgDel, 1); plqSave(); render(); }
+  if (e.target.closest("#pgReset")) { PLQ.grid = clone(DEFAULT_GRID); plqSave(); render(); toast("Grille conseillée appliquée"); }
+  if (e.target.closest("#pqPhotoDel")) { const old = PLQ.plaq.photoId; PLQ.plaq.photoId = ""; PLQ_PHOTO = null; plqSave(); if (old) remove("fichiers", old); render(); }
+  if (e.target.closest("#btnPlqPdf") || e.target.closest("#btnPlqPdf2")) {
+    clearTimeout(plqTimer); const S = clone(ST.settings); S.plaquette = PLQ.plaq; S.grid = PLQ.grid; PLQ.prices.forEach(([src, v]) => setPrestPrice(S, src, v)); PLQ.prices = []; await saveSettings(S);
+    await loadPlqPhoto(); openPdfPreview("plaquette");
+  }
+});
+let PLQ_PHOTO = null;
+async function loadPlqPhoto() {
+  const id = getPlaq().photoId; if (!id) { PLQ_PHOTO = null; return; }
+  if (PLQ_PHOTO && PLQ_PHOTO.id === id) return;
+  try { const f = await STORE.get("fichiers", id); PLQ_PHOTO = f && f.data ? {id, url: "data:" + f.type + ";base64," + f.data} : null; } catch (x) { PLQ_PHOTO = null; }
+}
+
+/* ---------- PDF de la plaquette ---------- */
+function buildPlaquettePDF() {
+  const S = ST.settings, P = getPlaq(), G = getGrid().filter(g => g.show !== false && pf(g.p) > 0), fr = S.vatRegime === "franchise";
+  const day1 = pf((getGrid().find(g => g.d === 1) || {p: 0}).p);
+  const tel = P.contactTel || S.cotel, mail = P.contactMail || S.comail;
+  const ht = fr ? "net" : "HT";
+  const cover = PLQ_PHOTO ? `background:linear-gradient(180deg,rgba(10,20,48,.25) 0%,rgba(10,20,48,.55) 55%,rgba(10,20,48,.92) 100%),url('${PLQ_PHOTO.url}') center/cover no-repeat` : `background:radial-gradient(circle at 78% 18%,#3FA9F5 0%,rgba(63,169,245,0) 45%),radial-gradient(circle at 12% 85%,#E62E74 0%,rgba(230,46,116,0) 40%),linear-gradient(160deg,#132A5C 0%,#1D3B7E 60%,#2B5BB0 100%)`;
+  const foot = n => `<div class="pd-foot">${esc(S.coname)} — ${esc(S.coaddr)}${S.cosiret ? " — SIRET " + esc(S.cosiret) : ""}${fr ? " — " + VAT_FRANCHISE : ""} — ${n}/2</div>`;
+  const figs = [["46 m", "de longueur"], ["12 m", "de hauteur"], ["Dès 6 ans", "enfants et adultes"], ["EN 14960", "structure certifiée"]];
+  const why = [
+    ["Une attraction phare", "Le toboggan se voit de loin et attire les familles : idéal pour lancer une fête de ville ou l'été."],
+    ["Clé en main", "Livraison, installation, surveillance et démontage par notre équipe : vos services n'ont rien à gérer."],
+    ["Sécurité d'abord", "Structure certifiée EN 14960, ancrages réglementaires, arrêt immédiat en cas de vent ou d'orage."],
+    ["De 1 jour à 1 mois", "Tarifs dégressifs pour un week-end, une semaine de festivités ou tout l'été."]
+  ];
+  const prest = P.prest.filter(r => r.show);
+  const opts = (S.options || []).filter(o => !P.prest.some(r => r.src === "opt:" + o.name) && P.optShow[o.name] !== false);
+  const page1 = `<div class="pd-page pl" style="padding:0">
+    <div class="pl-cover" style="${cover}">
+      <div class="pl-top"><img src="${LOGO}" alt="" class="pl-logo"><div class="pl-tag">Location pour collectivités</div></div>
+      <div class="pl-hero"><h1>${esc(P.title)}</h1><p>${esc(P.subtitle)}</p></div>
+    </div>
+    <div class="pl-body">
+      ${P.show.figures ? `<div class="pl-figs">${figs.map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join("")}</div>` : ""}
+      ${P.show.why ? `<div class="pl-why">${why.map(([a, b]) => `<div><h4>${a}</h4><p>${b}</p></div>`).join("")}</div>` : ""}
+      <div class="pl-for">${P.target ? `<div><span>Proposition préparée pour</span><b>${esc(P.target)}</b></div>` : `<div><span>Proposition commerciale</span><b>Saison ${new Date().getFullYear() + (new Date().getMonth() > 8 ? 1 : 0)}</b></div>`}
+        <div class="pl-from"><span>À partir de</span><b>${fmtP(day1)} ${ht}</b><em>la journée de location</em></div></div>
+    </div>${foot(1)}</div>`;
+  const page2 = `<div class="pd-page pl">
+    <div class="pd-band s"><img src="${LOGO}" alt=""><div class="pd-co"><b>${esc(S.coname)}</b><br>Tarifs et prestations${P.target ? " — " + esc(P.target) : ""}</div><div class="pd-doc"><div class="d">${fd(todayISO())}${P.validity ? "<br>Valable jusqu'au " + fd(P.validity) : ""}</div></div></div>
+    ${P.show.grid ? `<div class="pd-h3">Location du toboggan aquatique géant</div>
+      <table class="pd-t pl-grid"><tr><th>Durée</th><th class="r">Prix ${ht}</th><th class="r">Soit par jour</th><th class="r">Économie</th></tr>
+      ${G.map(g => { const pc = day1 && g.d > 1 ? Math.round((1 - pf(g.p) / (day1 * g.d)) * 100) : 0; return `<tr><td><b>${esc(durLabel(g.d))}</b></td><td class="r"><b>${fmtP(pf(g.p))}</b></td><td class="r">${fmtP(Math.round(pf(g.p) / g.d))}</td><td class="r">${pc > 0 ? `<span class="pl-save">−${pc} %</span>` : "—"}</td></tr>`; }).join("")}</table>
+      <p class="pl-note">Comprend la mise à disposition du toboggan (46 × 6,5 × 12 m, 3 parties, 5 souffleries)${P.prest.some(r => r.src === "forfait" && r.show) ? "" : ", la livraison, l'installation et le démontage"}. ${esc(P.note)}</p>` : ""}
+    <div class="${P.show.prest && prest.length && P.show.opts && opts.length ? "pl-two" : ""}"><div>
+    ${P.show.prest && prest.length ? `<div class="pd-h3">Prestations</div><table class="pd-t"><tr><th>Prestation</th><th class="r">Prix ${ht}</th><th>Unité</th></tr>${prest.map(r => `<tr><td><b>${esc(r.label)}</b></td><td class="r"><b>${fmtP(prestPrice(r.src))}</b></td><td>${esc(r.unit)}</td></tr>`).join("")}</table>` : ""}
+    </div><div>${P.show.opts && opts.length ? `<div class="pd-h3">Options</div><table class="pd-t"><tr><th>Option</th><th class="r">Prix ${ht}</th></tr>${opts.map(o => `<tr><td><b>${esc(o.name)}</b></td><td class="r"><b>${fmtP(pf(o.price))}</b></td></tr>`).join("")}</table>` : ""}</div></div>
+    <div class="pl-cols">
+      ${P.show.tech ? `<div class="pd-blk"><h4>Conditions techniques</h4><p>• Électricité : ≈ 8 kW (220 V / 16 A) pour 5 souffleries<br>• Arrivée d'eau à proximité<br>• Terrain plat, stable et dégagé, accès camion + remorque<br>• Emprise : 46 × 6,5 m + périmètre de sécurité<br>• Utilisation suspendue en cas de vent fort ou d'orage</p></div>` : ""}
+      ${P.show.contact ? `<div class="pd-blk pl-contact"><h4>Réservez vos dates</h4><p>${P.contactName ? `<b>${esc(P.contactName)}</b><br>` : ""}${tel ? `Tél. <b>${esc(tel)}</b><br>` : ""}${mail ? `${esc(mail)}<br>` : ""}${esc(S.coname)} — ${esc(S.coaddr)}</p><p class="pl-cta">Devis gratuit sous 48 h · Acompte de ${pf(S.acompte)} % à la réservation</p></div>` : ""}
+    </div>
+    ${foot(2)}</div>`;
+  return `<div class="pd">${page1}${page2}</div>`;
 }
 
 /* =====================================================================
