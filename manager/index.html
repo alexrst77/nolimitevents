@@ -304,7 +304,7 @@ table.tb tr.click:hover td{background:var(--surface-2)}
 .paper-scale .pd-page{margin-bottom:10px;box-shadow:0 4px 18px rgba(0,0,0,.25)}
 
 /* ---------- DOCUMENT PDF (toujours papier blanc) ---------- */
-#pdfHost{position:fixed;left:-12000px;top:0;width:794px}
+#pdfHost{position:absolute;left:0;top:0;width:794px;z-index:-50;pointer-events:none;opacity:1}
 .pd{font-family:var(--font-b);color:#1B2A4A;font-size:10pt;line-height:1.4;background:#fff}
 .pd-page{width:794px;height:1122px;padding:44px 48px 52px;background:#fff;position:relative;overflow:hidden;color:#1B2A4A}
 .pd-band{display:flex;align-items:center;gap:26px;border-bottom:3px solid #132A5C;padding-bottom:16px;margin-bottom:20px}
@@ -423,6 +423,6 @@ table.pd-t .strike{text-decoration:line-through;color:#9AA8C2}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="pdfHost" aria-hidden="true"></div>
 <script type="module" src="fb.js?v=20261026"></script>
-<script src="app.js?v=20261103" defer></script>
+<script src="app.js?v=20261103c" defer></script>
 </body>
 </html>

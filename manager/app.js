@@ -739,7 +739,7 @@ function updateTotals() {
   const s = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   s("transCalc", d.trans.mode === "pickup" ? "Retrait client" : fmt(pf(d.trans.forfait) + t.kmFee) + (t.kmFact ? " · " + t.kmFact + " km" : ""));
   s("laborLine", d.labor.mode === "separate" ? "Main-d'œuvre facturée : " + fmt(t.labor) : "Incluse dans le prix du toboggan (" + pf(d.labor.tech) + " techniciens, " + (pf(d.labor.hinst) + pf(d.labor.hun)) + " h au total).");
-  s("gridLine", durLabel(t.days) + " = " + fmt(gridPrice(t.days, d.slide.gridSnap)) + (d.slide.gridSnap ? " (grille figée à l'acceptation)" : ""));
+  s("gridLine", t.days > MAX_DAYS ? durLabel(t.days) + " : au-delà de " + MAX_DAYS + " jours, tarif sur devis. Passe en « Prix manuel » pour fixer le prix." : durLabel(t.days) + " = " + fmt(gridPrice(t.days, d.slide.gridSnap)) + (d.slide.gridSnap ? " (grille figée à l'acceptation)" : ""));
   s("slideRemLine", t.locRem > 0 ? "Remise affichée sur le devis : " + pf(d.slide.disc).toLocaleString("fr-FR") + " % soit − " + fmt(t.locRem) + " (prix brut " + fmt(t.locBrut) + " → " + fmt(t.loc) + ")" : "");
   s("optCount", d.opts.filter(o => o.on).length + " active(s)");
   d.opts.forEach((o, i) => s("optT" + i, o.on ? (pf(o.rem) >= 100 ? "Offert" : fmt(pf(o.qty) * pf(o.pu) * (1 - pf(o.rem) / 100))) : "—"));
@@ -1583,7 +1583,14 @@ async function downloadPdf() {
     if (typeof html2pdf === "undefined") throw new Error("lib");
     try { await document.fonts.ready; } catch (e) {}
     const host = $("#pdfHost"); host.innerHTML = PDF_CUR.html;
-    const blob = await html2pdf().set({margin: 0, image: {type: "jpeg", quality: 0.94}, html2canvas: {scale: 2, useCORS: true, backgroundColor: "#ffffff", windowWidth: 794}, jsPDF: {unit: "px", format: [794, 1122], orientation: "portrait", hotfixes: ["px_scaling"]}, pagebreak: {mode: ["legacy"]}}).from(host.firstElementChild).outputPdf("blob");
+    const pages = $$(".pd-page", host);
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const opt = {margin: 0, image: {type: "jpeg", quality: 0.92}, html2canvas: {scale: ios ? 1.6 : 2, useCORS: true, backgroundColor: "#ffffff", windowWidth: 794, scrollX: 0, scrollY: 0, logging: false}, jsPDF: {unit: "px", format: [794, 1122], orientation: "portrait", hotfixes: ["px_scaling"]}, pagebreak: {mode: []}};
+    const sy = window.scrollY; window.scrollTo(0, 0);
+    let w = html2pdf().set(opt).from(pages[0]).toPdf();
+    for (let i = 1; i < pages.length; i++) { const pg = pages[i]; w = w.get("pdf").then(pdf => { pdf.addPage([794, 1122], "portrait"); }).from(pg).toContainer().toCanvas().toPdf(); }
+    const blob = await w.outputPdf("blob");
+    window.scrollTo(0, sy);
     host.innerHTML = "";
     await offerFile(PDF_CUR.name, blob);
   } catch (e) { toast("La génération du PDF a échoué. Recharge la page et réessaie."); }
@@ -1604,8 +1611,9 @@ async function offerFile(name, blob) {
 const DEFAULT_GRID = [
   {d: 1, p: 2640, show: true}, {d: 2, p: 3840, show: true}, {d: 3, p: 4800, show: true},
   {d: 4, p: 5600, show: false}, {d: 5, p: 6300, show: true}, {d: 7, p: 8500, show: true},
-  {d: 14, p: 13500, show: true}, {d: 30, p: 20000, show: true}
+  {d: 14, p: 13500, show: true}
 ];
+const MAX_DAYS = 14;
 const DEFAULT_PLAQ = {
   title: "Le plus grand toboggan aquatique gonflable de France",
   subtitle: "L'attraction XXL qui fait venir toute la ville : fêtes communales, animations d'été, centres de loisirs, festivals.",
@@ -1622,7 +1630,7 @@ const DEFAULT_PLAQ = {
   ],
   optShow: {"Groupe électrogène": true, "Barriérage": true, "Rallonges électriques": true, "Tuyaux d'arrivée d'eau": true}
 };
-const getGrid = () => (ST.settings.grid && ST.settings.grid.length ? ST.settings.grid : DEFAULT_GRID).slice().sort((a, b) => a.d - b.d);
+const getGrid = () => (ST.settings.grid && ST.settings.grid.length ? ST.settings.grid : DEFAULT_GRID).filter(g => pf(g.d) <= MAX_DAYS).slice().sort((a, b) => a.d - b.d);
 const getPlaq = () => Object.assign(clone(DEFAULT_PLAQ), ST.settings.plaquette || {}, {show: Object.assign({}, DEFAULT_PLAQ.show, (ST.settings.plaquette || {}).show || {})});
 function gridPrice(days, grid) {
   const G = (grid && grid.length ? grid.slice().sort((a, b) => a.d - b.d) : getGrid()).filter(g => pf(g.d) > 0 && pf(g.p) > 0); days = Math.max(1, Math.round(days || 1));
@@ -1652,6 +1660,7 @@ let PLQ = null, plqTimer = null;
 function plqSave() { clearTimeout(plqTimer); plqTimer = setTimeout(async () => { const S = clone(ST.settings); S.plaquette = PLQ.plaq; S.grid = PLQ.grid; PLQ.prices.forEach(([src, v]) => setPrestPrice(S, src, v)); PLQ.prices = []; await saveSettings(S); }, 700); }
 function vPlaquette() {
   if (!PLQ) PLQ = {plaq: getPlaq(), grid: clone(getGrid()), prices: []};
+  PLQ.grid = PLQ.grid.filter(g => pf(g.d) <= MAX_DAYS);
   const P = PLQ.plaq, G = PLQ.grid, S = ST.settings, day1 = pf((G.find(g => g.d === 1) || G[0] || {p: 0}).p);
   const sw = (key, on, lab) => `<label class="row" style="gap:10px;padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap"><span class="sw"><input type="checkbox" data-pq-show="${key}" ${on ? "checked" : ""}><i></i></span><span style="font-weight:700">${lab}</span></label>`;
   return `
@@ -1688,9 +1697,10 @@ function vPlaquette() {
         <td><input data-pg="${i}.d" inputmode="numeric" value="${esc(g.d)}" style="width:70px;padding:7px"><div class="hint">${esc(durLabel(g.d))}</div></td>
         <td><input data-pg="${i}.p" inputmode="decimal" value="${esc(g.p)}" style="width:100px;padding:7px"></td>
         <td class="r">${fmt0(pf(g.p) / Math.max(1, pf(g.d)))}</td><td class="r">${day1 && g.d > 1 ? "−" + Math.round((1 - pf(g.p) / (day1 * pf(g.d))) * 100) + " %" : "—"}</td>
-        <td class="r"><button class="btn btn-o btn-sm" data-pg-del="${i}" aria-label="Supprimer">✕</button></td></tr>`).join("")}</table></div>
+        <td class="r"><button class="btn btn-o btn-sm" data-pg-del="${i}" aria-label="Supprimer">✕</button></td></tr>`).join("")}
+      <tr><td></td><td colspan="5"><b>Plus de ${MAX_DAYS} jours</b> : « Sur devis » sur la plaquette</td></tr></table></div>
       <div class="row" style="margin-top:10px"><button class="btn btn-o btn-sm" id="pgAdd">${IC.plus}Ajouter une durée</button><button class="btn btn-o btn-sm" id="pgReset">Revenir à la grille conseillée</button></div>
-      <p class="hint" style="margin-top:8px">Entre deux durées, le prix est calculé au prorata (ex. 10 jours entre la semaine et les 2 semaines). Grille conseillée : 2 640 € la journée, 3 840 € les 2 jours (ton devis signé), 8 500 € la semaine, 20 000 € le mois.</p>
+      <p class="hint" style="margin-top:8px">Entre deux durées, le prix est calculé au prorata (ex. 10 jours entre la semaine et les 2 semaines). Grille conseillée : 2 640 € la journée, 3 840 € les 2 jours (ton devis signé), 8 500 € la semaine, 13 500 € les 2 semaines. Durées limitées à ${MAX_DAYS} jours.</p>
     </div>
     <div class="fs"><h3>Prestations et main-d'œuvre</h3>
       ${P.prest.map((r, i) => `<div class="grid" style="grid-template-columns:auto minmax(0,1fr) 92px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)">
@@ -1709,7 +1719,7 @@ document.addEventListener("input", e => {
   if (UI.view !== "plaquette" || !PLQ) return;
   const t = e.target, P = PLQ.plaq;
   if (t.dataset.pq) { P[t.dataset.pq] = t.value; plqSave(); }
-  if (t.dataset.pg) { const [i, k] = t.dataset.pg.split("."); PLQ.grid[+i][k] = pf(t.value); plqSave(); }
+  if (t.dataset.pg) { const [i, k] = t.dataset.pg.split("."); PLQ.grid[+i][k] = k === "d" ? Math.min(MAX_DAYS, Math.max(1, Math.round(pf(t.value)))) : pf(t.value); plqSave(); }
   if (t.dataset.pp) { const [i, k] = t.dataset.pp.split("."); P.prest[+i][k] = t.value; plqSave(); }
   if (t.dataset.ppPrice) { PLQ.prices.push([P.prest[+t.dataset.ppPrice].src, pf(t.value)]); plqSave(); }
   if (t.dataset.poPrice) { PLQ.prices.push(["opt:" + t.dataset.poPrice, pf(t.value)]); plqSave(); }
@@ -1734,7 +1744,7 @@ document.addEventListener("change", async e => {
 });
 document.addEventListener("click", async e => {
   if (UI.view !== "plaquette" || !PLQ) return;
-  if (e.target.closest("#pgAdd")) { const last = PLQ.grid[PLQ.grid.length - 1] || {d: 1, p: 0}; PLQ.grid.push({d: last.d + 1, p: gridPrice(last.d + 1), show: true}); plqSave(); render(); }
+  if (e.target.closest("#pgAdd")) { const last = PLQ.grid[PLQ.grid.length - 1] || {d: 1, p: 0}; if (last.d >= MAX_DAYS) { toast("La grille s'arrête à " + MAX_DAYS + " jours (au-delà : sur devis)"); return; } PLQ.grid.push({d: last.d + 1, p: gridPrice(last.d + 1), show: true}); plqSave(); render(); }
   const dl = e.target.closest("[data-pg-del]"); if (dl) { PLQ.grid.splice(+dl.dataset.pgDel, 1); plqSave(); render(); }
   if (e.target.closest("#pgReset")) { PLQ.grid = clone(DEFAULT_GRID); plqSave(); render(); toast("Grille conseillée appliquée"); }
   if (e.target.closest("#pqPhotoDel")) { const old = PLQ.plaq.photoId; PLQ.plaq.photoId = ""; PLQ_PHOTO = null; plqSave(); if (old) remove("fichiers", old); render(); }
@@ -1763,7 +1773,7 @@ function buildPlaquettePDF() {
     ["Une attraction phare", "Le toboggan se voit de loin et attire les familles : idéal pour lancer une fête de ville ou l'été."],
     ["Clé en main", "Livraison, installation, surveillance et démontage par notre équipe : vos services n'ont rien à gérer."],
     ["Sécurité d'abord", "Structure certifiée EN 14960, ancrages réglementaires, arrêt immédiat en cas de vent ou d'orage."],
-    ["De 1 jour à 1 mois", "Tarifs dégressifs pour un week-end, une semaine de festivités ou tout l'été."]
+    ["De 1 à 14 jours", "Tarifs dégressifs pour un week-end ou deux semaines de festivités. Au-delà, sur devis."]
   ];
   const prest = P.prest.filter(r => r.show);
   const opts = (S.options || []).filter(o => !P.prest.some(r => r.src === "opt:" + o.name) && P.optShow[o.name] !== false);
@@ -1782,7 +1792,8 @@ function buildPlaquettePDF() {
     <div class="pd-band s"><img src="${LOGO}" alt=""><div class="pd-co"><b>${esc(S.coname)}</b><br>Tarifs et prestations${P.target ? " — " + esc(P.target) : ""}</div><div class="pd-doc"><div class="d">${fd(todayISO())}${P.validity ? "<br>Valable jusqu'au " + fd(P.validity) : ""}</div></div></div>
     ${P.show.grid ? `<div class="pd-h3">Location du toboggan aquatique géant</div>
       <table class="pd-t pl-grid"><tr><th>Durée</th><th class="r">Prix ${ht}</th><th class="r">Soit par jour</th><th class="r">Économie</th></tr>
-      ${G.map(g => { const pc = day1 && g.d > 1 ? Math.round((1 - pf(g.p) / (day1 * g.d)) * 100) : 0; return `<tr><td><b>${esc(durLabel(g.d))}</b></td><td class="r"><b>${fmtP(pf(g.p))}</b></td><td class="r">${fmtP(Math.round(pf(g.p) / g.d))}</td><td class="r">${pc > 0 ? `<span class="pl-save">−${pc} %</span>` : "—"}</td></tr>`; }).join("")}</table>
+      ${G.map(g => { const pc = day1 && g.d > 1 ? Math.round((1 - pf(g.p) / (day1 * g.d)) * 100) : 0; return `<tr><td><b>${esc(durLabel(g.d))}</b></td><td class="r"><b>${fmtP(pf(g.p))}</b></td><td class="r">${fmtP(Math.round(pf(g.p) / g.d))}</td><td class="r">${pc > 0 ? `<span class="pl-save">−${pc} %</span>` : "—"}</td></tr>`; }).join("")}
+      <tr><td><b>Plus de ${MAX_DAYS} jours</b></td><td class="r"><b>Sur devis</b></td><td></td><td></td></tr></table>
       <p class="pl-note">Comprend la mise à disposition du toboggan (46 × 6,5 × 12 m, 3 parties, 5 souffleries)${P.prest.some(r => r.src === "forfait" && r.show) ? "" : ", la livraison, l'installation et le démontage"}. ${esc(P.note)}</p>` : ""}
     <div class="${P.show.prest && prest.length && P.show.opts && opts.length ? "pl-two" : ""}"><div>
     ${P.show.prest && prest.length ? `<div class="pd-h3">Prestations</div><table class="pd-t"><tr><th>Prestation</th><th class="r">Prix ${ht}</th><th>Unité</th></tr>${prest.map(r => `<tr><td><b>${esc(r.label)}</b></td><td class="r"><b>${fmtP(prestPrice(r.src))}</b></td><td>${esc(r.unit)}</td></tr>`).join("")}</table>` : ""}
