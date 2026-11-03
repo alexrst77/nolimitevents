@@ -1587,13 +1587,23 @@ async function downloadPdf() {
     const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const opt = {margin: 0, image: {type: "jpeg", quality: 0.92}, html2canvas: {scale: ios ? 1.6 : 2, useCORS: true, backgroundColor: "#ffffff", windowWidth: 794, scrollX: 0, scrollY: 0, logging: false}, jsPDF: {unit: "px", format: [794, 1122], orientation: "portrait", hotfixes: ["px_scaling"]}, pagebreak: {mode: []}};
     const sy = window.scrollY; window.scrollTo(0, 0);
-    let w = html2pdf().set(opt).from(pages[0]).toPdf();
-    for (let i = 1; i < pages.length; i++) { const pg = pages[i]; w = w.get("pdf").then(pdf => { pdf.addPage([794, 1122], "portrait"); }).from(pg).toContainer().toCanvas().toPdf(); }
-    const blob = await w.outputPdf("blob");
+    // Une image par page, posée exactement au format A4 : pas de découpage automatique (évite les pages blanches sur iPhone).
+    const canvases = [];
+    let pdf = null;
+    for (let i = 0; i < pages.length; i++) {
+      const w = html2pdf().set(opt).from(pages[i]).toCanvas();
+      canvases.push(await w.get("canvas"));
+      if (!pdf) pdf = await w.toPdf().get("pdf");
+    }
+    // repart d'un document vide : on supprime les pages créées par le découpage automatique
+    pdf.addPage([794, 1122], "portrait");
+    while (pdf.getNumberOfPages() > 1) pdf.deletePage(1);
+    canvases.forEach((c, i) => { if (i) pdf.addPage([794, 1122], "portrait"); pdf.setPage(i + 1); pdf.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 794, 1122); });
+    const blob = pdf.output("blob");
     window.scrollTo(0, sy);
     host.innerHTML = "";
     await offerFile(PDF_CUR.name, blob);
-  } catch (e) { toast("La génération du PDF a échoué. Recharge la page et réessaie."); }
+  } catch (e) { console.error("PDF", e); toast("La génération du PDF a échoué. Recharge la page et réessaie."); }
   if (b) { b.disabled = false; b.innerHTML = IC.dl + "Télécharger le PDF"; }
 }
 async function offerFile(name, blob) {
