@@ -149,7 +149,7 @@ function initLogin() {
   $("#lgForm").addEventListener("submit", async ev => {
     ev.preventDefault();
     const email = $("#lgUser").value.trim(), pass = $("#lgPass").value;
-    if (!$(".lg-users button.on")) { $("#lgErr").textContent = "Choisis d'abord Alexandre ou Adeline."; return; }
+    if (!$(".lg-users button.on")) { $("#lgErr").textContent = "Choisis d'abord Alexandre, Adeline ou Milo."; return; }
     $("#lgErr").textContent = ""; const b = $("#lgForm button[type=submit]"); b.disabled = true; b.textContent = "Connexion…";
     try { await window.NLEFB.signIn(email, pass, $("#lgKeep").checked); try { localStorage.setItem("nle_last_email", email); } catch (e) {} }
     catch (e) { $("#lgErr").textContent = AUTH_ERR[e.code] || "Connexion impossible (" + (e.code || "erreur") + ")."; $("#lgPass").value = ""; }
@@ -167,7 +167,7 @@ async function logout() { flushSave(); try { await window.NLEFB.signOut(); } cat
 $("#btnLogout").addEventListener("click", logout);
 $("#whoAmI").addEventListener("click", () => {
   if (!ME) return; flushSave();
-  ME.name = ME.name === "Adeline" ? "Alex" : "Adeline"; setProfile(ME.name);
+  const order = ["Alex", "Adeline", "Milo"]; ME.name = order[(order.indexOf(ME.name) + 1) % order.length]; setProfile(ME.name);
   $("#whoAmI").textContent = ME.name; toast("Profil : " + ME.name); render();
 });
 
